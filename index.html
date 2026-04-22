@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>陕西文旅GIS | 双专题图层+底图切换+下拉定位</title>
+    <link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/light/main.css">
+    <script src="https://js.arcgis.com/4.34/"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: #f5f7fc; overflow: hidden; }
+        .app { display: flex; flex-direction: column; height: 100vh; width: 100%; }
+
+        /* 页眉 */
+        .header {
+            background: #ffffff;
+            padding: 0.8rem 2rem;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+            border-bottom: 1px solid #eef2f8;
+            z-index: 20;
+        }
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .title-section h1 {
+            font-size: 1.6rem;
+            font-weight: 600;
+            color: #1e2f3e;
+            margin-bottom: 0.2rem;
+        }
+        .title-section h1 i {
+            color: #3b82f6;
+            margin-right: 10px;
+            background: #eef4ff;
+            padding: 6px;
+            border-radius: 14px;
+        }
+        .subhead { display: flex; gap: 12px; flex-wrap: wrap; }
+        .badge {
+            background: #f0f4f9;
+            padding: 4px 14px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: #2c4e6e;
+        }
+        .badge i { margin-right: 6px; color: #3b82f6; }
+        .stats {
+            background: #eef4ff;
+            padding: 6px 18px;
+            border-radius: 40px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #1e3a5f;
+        }
+        .stats i { margin-right: 6px; color: #3b82f6; }
+
+        /* 地图区域 */
+        .map-container { flex: 1; position: relative; background: #e9edf2; }
+        #viewDiv { width: 100%; height: 100%; }
+
+        /* 右侧面板 - 调整滚动，防止遮挡 */
+        .widget-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            bottom: 20px;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            width: 300px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding-right: 4px;
+        }
+        .widget-panel::-webkit-scrollbar { width: 5px; }
+        .widget-panel::-webkit-scrollbar-track { background: rgba(0,0,0,0.05); border-radius: 10px; }
+        .widget-panel::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 10px; }
+
+        .widget-card {
+            background: rgba(255,255,255,0.96);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.06);
+            overflow: hidden;
+            transition: all 0.2s;
+            border: 1px solid rgba(255,255,255,0.6);
+            flex-shrink: 0;
+        }
+        .widget-header {
+            background: #ffffffcc;
+            padding: 10px 14px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: #1e3a5f;
+            border-bottom: 1px solid #eef2f6;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .widget-header i { color: #3b82f6; font-size: 1rem; }
+        .widget-content { padding: 12px; }
+
+        .legend-container, .layerlist-container {
+            max-height: 180px;
+            overflow-y: auto;
+        }
+
+        .basemap-buttons {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .map-btn {
+            background: #f0f4fa;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: 0.2s;
+            color: #2c4e6e;
+        }
+        .map-btn.active {
+            background: #3b82f6;
+            color: white;
+            box-shadow: 0 2px 8px rgba(59,130,246,0.3);
+        }
+        .map-btn:hover { background: #e0e7f0; transform: translateY(-1px); }
+
+        .preset-select {
+            width: 100%;
+            padding: 8px 12px;
+            border-radius: 40px;
+            border: 1px solid #dce3ec;
+            background: white;
+            font-size: 0.8rem;
+            color: #1e2f3e;
+            cursor: pointer;
+            outline: none;
+            margin-top: 8px;
+        }
+        .preset-select:focus { border-color: #3b82f6; }
+
+        .esri-scale-bar {
+            bottom: 24px !important;
+            left: 24px !important;
+            background: rgba(0,0,0,0.55);
+            backdrop-filter: blur(8px);
+            padding: 6px 14px;
+            border-radius: 40px;
+            border-left: 3px solid #3b82f6;
+        }
+
+        .footer {
+            background: #ffffff;
+            color: #4a627a;
+            padding: 8px 28px;
+            font-size: 0.7rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            border-top: 1px solid #eef2f8;
+        }
+        .footer-left { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+        .footer-left i { margin-right: 5px; color: #5e8ab3; }
+        .data-badge { background: #f0f4fa; padding: 3px 12px; border-radius: 30px; font-size: 0.7rem; }
+        .footer-right a { color: #3b82f6; text-decoration: none; font-weight: 500; }
+
+        .status-toast {
+            position: absolute;
+            bottom: 90px;
+            left: 24px;
+            background: rgba(0,0,0,0.65);
+            backdrop-filter: blur(10px);
+            color: #fff;
+            padding: 6px 18px;
+            border-radius: 40px;
+            font-size: 0.75rem;
+            z-index: 100;
+            pointer-events: none;
+            border-left: 3px solid #3b82f6;
+        }
+        @media (max-width: 720px) {
+            .widget-panel { width: 260px; right: 10px; top: 10px; bottom: 10px; gap: 10px; }
+            .header { padding: 0.6rem 1rem; }
+            .title-section h1 { font-size: 1.2rem; }
+        }
+    </style>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            require([
+                "esri/Map",
+                "esri/views/MapView",
+                "esri/widgets/ScaleBar",
+                "esri/widgets/Legend",
+                "esri/widgets/Search",
+                "esri/widgets/LayerList",
+                "esri/layers/FeatureLayer",
+                "esri/layers/WebTileLayer"
+            ], function(Map, MapView, ScaleBar, Legend, Search, LayerList, FeatureLayer, WebTileLayer) {
+
+                // ---------- 定义三种底图 ----------
+                const basemaps = {
+                    carto: new WebTileLayer({
+                        urlTemplate: "https://{subDomain}.basemaps.cartocdn.com/light_all/{level}/{col}/{row}.png",
+                        subDomains: ["a", "b", "c", "d"],
+                        attribution: '&copy; CARTO'
+                    }),
+                    
+                    amap: new WebTileLayer({
+                        urlTemplate: "https://webrd0{subDomain}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={col}&y={row}&z={level}",
+                        subDomains: ["1", "2", "3", "4"],
+                        attribution: '© 高德地图'
+                    })
+                };
+
+                let currentBasemapLayer = basemaps.carto;
+                const map = new Map({ basemap: { baseLayers: [currentBasemapLayer] } });
+                  // ========= 专题图层2：陕西省市级边界（新增） =========
+                const featureLayerUrl2 = "https://www.geosceneonline.cn/server/rest/services/Hosted/陕西省市级边界/FeatureServer";
+                const boundaryLayer = new FeatureLayer({
+                    url: featureLayerUrl2,
+                    title: "陕西省市级边界",
+                    visible: true,
+                    outFields: ["*"]
+                });
+                map.add(boundaryLayer);
+
+                // ========= 专题图层1：A级景点与市级边界交集 =========
+                const featureLayerUrl1 = "https://www.geosceneonline.cn/server/rest/services/Hosted/陕西A级景点_和_陕西省市级边界_的交集/FeatureServer";
+                const tourismLayer = new FeatureLayer({
+                    url: featureLayerUrl1,
+                    title: "陕西A级景点 ∩ 市级边界",
+                    visible: true,
+                    outFields: ["*"]
+                });
+                map.add(tourismLayer);
+
+
+                const view = new MapView({
+                    container: "viewDiv",
+                    map: map,
+                    center: [108.95, 35.5],
+                    zoom: 7
+                });
+
+                function switchBasemap(newLayer) {
+                    map.basemap = { baseLayers: [newLayer] };
+                    currentBasemapLayer = newLayer;
+                }
+
+                // 预设地点列表
+                const presetLocations = [
+                    { name: "秦始皇兵马俑", coords: [109.2731, 34.3848], zoom: 13 },
+                    { name: "华山风景区", coords: [110.0894, 34.4983], zoom: 12 },
+                    { name: "西安钟楼", coords: [108.9420, 34.2635], zoom: 14 },
+                    { name: "延安宝塔山", coords: [109.4893, 36.5855], zoom: 12 },
+                    { name: "法门寺", coords: [107.8968, 34.4374], zoom: 13 },
+                    { name: "壶口瀑布", coords: [110.4437, 36.1472], zoom: 11 }
+                ];
+
+                view.when(function() {
+                    const scaleBar = new ScaleBar({ view: view, unit: "metric", style: "ruler" });
+                    view.ui.add(scaleBar, "bottom-left");
+
+                    let widgetPanel = document.querySelector(".widget-panel");
+                    if (!widgetPanel) {
+                        widgetPanel = document.createElement("div");
+                        widgetPanel.className = "widget-panel";
+                        document.querySelector(".map-container").appendChild(widgetPanel);
+                    }
+
+                    // 1. 底图切换卡片
+                    const basemapCard = document.createElement("div");
+                    basemapCard.className = "widget-card";
+                    basemapCard.innerHTML = `
+                        <div class="widget-header"><i class="fas fa-globe"></i> 底图切换</div>
+                        <div class="widget-content">
+                            <div class="basemap-buttons">
+                                <button data-basemap="carto" class="map-btn active">🗺️ Carto 浅色</button>
+                                <button data-basemap="amap" class="map-btn">🇨🇳 高德街道</button>
+                            </div>
+                        </div>
+                    `;
+                    widgetPanel.appendChild(basemapCard);
+                    basemapCard.querySelectorAll(".map-btn").forEach(btn => {
+                        btn.addEventListener("click", () => {
+                            const type = btn.getAttribute("data-basemap");
+                            switchBasemap(basemaps[type]);
+                            basemapCard.querySelectorAll(".map-btn").forEach(b => b.classList.remove("active"));
+                            btn.classList.add("active");
+                        });
+                    });
+
+                    // 2. 图例卡片
+                    const legendCard = document.createElement("div");
+                    legendCard.className = "widget-card";
+                    legendCard.innerHTML = `<div class="widget-header"><i class="fas fa-map-chart"></i> 图例说明</div><div class="widget-content legend-container" id="legendContainer"></div>`;
+                    widgetPanel.appendChild(legendCard);
+                    const legendDiv = legendCard.querySelector("#legendContainer");
+                    const legend = new Legend({ view: view, container: legendDiv });
+
+                    // 3. 搜索卡片（含下拉框预设）
+                    const searchCard = document.createElement("div");
+                    searchCard.className = "widget-card";
+                    searchCard.innerHTML = `
+                        <div class="widget-header"><i class="fas fa-location-dot"></i> 快速定位</div>
+                        <div class="widget-content">
+                            <div id="searchContainer"></div>
+                            <select id="presetSelect" class="preset-select">
+                                <option value="">🏞️ 选择热门景区快速跳转...</option>
+                                ${presetLocations.map(loc => `<option value="${loc.name}">📍 ${loc.name}</option>`).join('')}
+                            </select>
+                        </div>
+                    `;
+                    widgetPanel.appendChild(searchCard);
+                    const searchDiv = searchCard.querySelector("#searchContainer");
+                    const searchWidget = new Search({
+                        view: view,
+                        container: searchDiv,
+                        includeDefaultSources: true,
+                        maxResults: 5,
+                        placeholder: "搜索地点或地址..."
+                    });
+                    const presetSelect = searchCard.querySelector("#presetSelect");
+                    presetSelect.addEventListener("change", (e) => {
+                        const selectedName = e.target.value;
+                        if (!selectedName) return;
+                        const location = presetLocations.find(loc => loc.name === selectedName);
+                        if (location) {
+                            view.goTo({ target: location.coords, zoom: location.zoom })
+                                .catch(err => console.warn("定位失败", err));
+                        }
+                        presetSelect.value = "";
+                    });
+
+                    // 4. 图层管理卡片（会自动列出两个专题图层）
+                    const layerCard = document.createElement("div");
+                    layerCard.className = "widget-card";
+                    layerCard.innerHTML = `<div class="widget-header"><i class="fas fa-list-ul"></i> 图层管理</div><div class="widget-content layerlist-container" id="layerlistContainer"></div>`;
+                    widgetPanel.appendChild(layerCard);
+                    const layerListDiv = layerCard.querySelector("#layerlistContainer");
+                    const layerList = new LayerList({
+                        view: view,
+                        container: layerListDiv,
+                        listItemCreatedFunction: function(event) {
+                            const item = event.item;
+                            if (item.layer.type !== "group") {
+                                item.actionsSections = [[{
+                                    title: "缩放至此图层",
+                                    className: "esri-icon-zoom-in-magnifying-glass",
+                                    id: "zoom-to"
+                                }]];
+                            }
+                        }
+                    });
+                    layerList.on("trigger-action", function(event) {
+                        if (event.action.id === "zoom-to") {
+                            event.item.layer.queryExtent().then(function(extent) {
+                                view.goTo(extent.extent);
+                            }).catch(() => {
+                                if (event.item.layer.fullExtent) view.goTo(event.item.layer.fullExtent);
+                            });
+                        }
+                    });
+                });
+
+                // 状态提示（监控两个图层的加载情况）
+                const statusDiv = document.createElement("div");
+                statusDiv.className = "status-toast";
+                statusDiv.innerHTML = "<i class='fas fa-spinner fa-pulse'></i> 加载专题图层...";
+                document.querySelector(".map-container").appendChild(statusDiv);
+
+                let loadedCount = 0;
+                const totalLayers = 2;
+                function updateStatus() {
+                    if (loadedCount === totalLayers) {
+                        statusDiv.innerHTML = "<i class='fas fa-check-circle'></i> 所有专题图层加载成功 | 可切换底图、下拉定位";
+                        statusDiv.style.borderLeftColor = "#10b981";
+                        setTimeout(() => { statusDiv.style.opacity = "0.9"; }, 3000);
+                    } else {
+                        statusDiv.innerHTML = `<i class='fas fa-spinner fa-pulse'></i> 专题图层加载中 (${loadedCount}/${totalLayers})...`;
+                    }
+                }
+
+                tourismLayer.when(function() {
+                    loadedCount++;
+                    updateStatus();
+                }, function(error) {
+                    console.error("A级景点图层加载失败", error);
+                    statusDiv.innerHTML = "<i class='fas fa-exclamation-triangle'></i> 部分专题图层加载失败，请检查URL权限";
+                    statusDiv.style.borderLeftColor = "#f97316";
+                });
+
+                boundaryLayer.when(function() {
+                    loadedCount++;
+                    updateStatus();
+                }, function(error) {
+                    console.error("市级边界图层加载失败", error);
+                    statusDiv.innerHTML = "<i class='fas fa-exclamation-triangle'></i> 部分专题图层加载失败，请检查URL权限";
+                    statusDiv.style.borderLeftColor = "#f97316";
+                });
+            });
+        });
+    </script>
+</head>
+<body>
+<div class="app">
+    <header class="header">
+        <div class="header-content">
+            <div class="title-section">
+                <h1><i class="fas fa-mountain"></i> 陕西 · 文旅数字地图</h1>
+                <div class="subhead">
+                    <span class="badge"><i class="fas fa-star"></i> A级景区 & 市级边界</span>
+                    <span class="badge"><i class="fas fa-draw-polygon"></i> 市级行政区划</span>
+                    <span class="badge"><i class="fas fa-compass"></i> 底图切换 · 下拉定位 · 完整微件</span>
+                </div>
+            </div>
+            <div class="stats"><i class="fas fa-cloud-upload-alt"></i> 数据源: GeoScene Online 双专题服务</div>
+        </div>
+    </header>
+    <div class="map-container"><div id="viewDiv"></div></div>
+    <footer class="footer">
+        <div class="footer-left">
+            <span><i class="fas fa-map"></i> 底图: Carto / 高德卫星 / 高德街道 可切换</span>
+            <span class="data-badge"><i class="fas fa-layer-group"></i> 专题: 景点∩边界 + 市级边界</span>
+            <span><i class="fas fa-code"></i> 2026 WebGIS 作品</span>
+        </div>
+        <div class="footer-right">
+            <span>🎨 双专题版 · 设计 & 代码: <i class="fab fa-bolt"></i> DeepSeek AI | 双图层管理+下拉定位</span>
+        </div>
+    </footer>
+</div>
+</body>
+</html>
